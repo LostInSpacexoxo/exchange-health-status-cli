@@ -35,13 +35,15 @@ export function classify(error: unknown): Failure {
 
 export function latency(values: number[], errors: Failure[], maxP95Ms: number) {
   const sorted = [...values].sort((a, b) => a - b);
-  const rank = (p: number) => sorted[Math.ceil(p * sorted.length) - 1] ?? null;
+  const rank = (p: number): number | null =>
+    sorted[Math.ceil(p * sorted.length) - 1] ?? null;
   const p95Ms = rank(0.95);
-  const status: Status = !values.length
-    ? "down"
-    : errors.length || p95Ms > maxP95Ms
-      ? "degraded"
-      : "ok";
+  const status: Status =
+    p95Ms === null
+      ? "down"
+      : errors.length || p95Ms > maxP95Ms
+        ? "degraded"
+        : "ok";
   return {
     status,
     samples: values.length + errors.length,

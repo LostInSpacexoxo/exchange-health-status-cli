@@ -44,14 +44,13 @@ function elapsed(start: number) {
   return Math.round((performance.now() - start) * 100) / 100;
 }
 
-async function firstTick(
-  feed: ReturnType<Adapter["feed"]>,
-  ms: number,
-): Promise<Tick | Failed> {
-  const { client } = feed;
+async function firstTick(sdk: Adapter, ms: number): Promise<Tick | Failed> {
+  let feed: ReturnType<Adapter["feed"]> | undefined;
   const start = performance.now();
   let connectMs: number | undefined;
   try {
+    feed = sdk.feed();
+    const { client, event, isTick, subscribe } = feed;
     return await bounded(
       () =>
         new Promise<Tick>((resolve, reject) => {
@@ -61,19 +60,19 @@ async function firstTick(
           client.on("exception", reject);
           client.on("error", reject);
           client.on("close", () => reject(new Error("closed")));
-          client.on(feed.event, (event) => {
-            if (connectMs !== undefined && feed.isTick(event)) {
+          client.on(event, (message) => {
+            if (connectMs !== undefined && isTick(message)) {
               resolve({ status: "ok", connectMs, firstTickMs: elapsed(start) });
             }
           });
-          Promise.resolve(feed.subscribe()).catch(reject);
+          Promise.resolve(subscribe()).catch(reject);
         }),
       ms,
     );
   } catch (error) {
     return failed(classify(error));
   } finally {
-    client.closeAll();
+    feed?.client.closeAll();
   }
 }
 
@@ -127,7 +126,7 @@ export async function probe(sdk: Adapter, options: Options): Promise<Probes> {
     spread: book ?? failed(errors[0]),
     clock: await checkClock(sdk.time, options),
     ws: options.ws
-      ? await firstTick(sdk.feed(), options.timeoutMs)
+      ? await firstTick(sdk, options.timeoutMs)
       : { status: "skipped" },
   };
 }

@@ -138,6 +138,7 @@ function tick(host, msg) {
 export async function fixture(config = {}) {
   const requests = [],
     subscriptions = [],
+    closeCodes = [],
     sockets = new Set();
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -163,6 +164,7 @@ export async function fixture(config = {}) {
   const wss = new WebSocketServer({ server });
   wss.on("connection", (ws, req) => {
     const host = req.headers.host;
+    ws.on("close", (code) => closeCodes.push(code));
     if (host.includes("kucoin"))
       ws.send(JSON.stringify({ type: "welcome", id: "1" }));
     ws.on("message", (raw) => {
@@ -182,6 +184,7 @@ export async function fixture(config = {}) {
     port: server.address().port,
     requests,
     subscriptions,
+    closeCodes,
     sockets,
     close() {
       wss.close();

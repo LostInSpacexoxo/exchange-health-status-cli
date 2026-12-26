@@ -37,6 +37,11 @@ test("all real SDKs exercise public routes, default attribution and market subsc
     assert.ok(r.ws.firstTickMs >= r.ws.connectMs && r.ws.connectMs > 0);
   }
   assert.equal(new Set(mock.subscriptions.map((s) => s.host)).size, 10);
+  assert.equal(mock.closeCodes.length, 10);
+  assert.ok(
+    mock.closeCodes.every((code) => code !== 1006),
+    "Expected WS close frames",
+  );
   assert.equal(mock.requests.length, 30 + 9 + 3 + 1); // books, clocks, asset metadata and KuCoin public bootstrap
   for (const r of mock.requests) {
     assert.equal(
@@ -146,4 +151,46 @@ test("invalid options are rejected before creating workers", async () => {
   ]) {
     await assert.rejects(check(opts), RangeError);
   }
+});
+
+test("every SDK preserves HTTP rate limits without leaking response bodies", async (t) => {
+  const mock = await local(t, {
+    handle(path, res) {
+      res
+        .writeHead(429, { "content-type": "application/json" })
+        .end(JSON.stringify({ msg: "unused-placeholder" }));
+      return true;
+    },
+  });
+  const report = await mock.check({ samples: 1 });
+  assert.equal(report.status, "down");
+  for (const r of report.results) {
+    assert.deepEqual(r.rest.errors, [{ kind: "http", statusCode: 429 }]);
+    assert.equal(r.rest.p95Ms, null);
+    if (r.exchange !== "hyperliquid")
+      assert.deepEqual(r.clock.error, r.rest.errors[0]);
+  }
+});
+
+test("slow successful book samples degrade REST health", async (t) => {
+  const mock = await local(t, {
+    handle(path, res) {
+      if (path !== "/api/v3/depth") return false;
+      setTimeout(
+        () => res.end(JSON.stringify({ bids: [["60000"]], asks: [["60001"]] })),
+        40,
+      );
+      return true;
+    },
+  });
+  const report = await mock.check({
+    samples: 2,
+    maxP95Ms: 25,
+    exchanges: ["binance"],
+  });
+  const [r] = report.results;
+  assert.equal(r.rest.status, "degraded");
+  assert.equal(r.rest.successful, 2);
+  assert.ok(r.rest.p50Ms > 25 && r.rest.p95Ms >= r.rest.p50Ms);
+  assert.equal(r.status, "degraded");
 });
